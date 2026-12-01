@@ -118,60 +118,59 @@
       setExpenseFeedback('Confira o intervalo e a quantidade de repetições.', 'error');
       return;
     }
-    const signature = JSON.stringify(params);
-    if (uncertainExpense === signature) {
-      setExpenseFeedback('Esta solicitação ficou sem confirmação. Confira a compra na Consulta antes de iniciar outro lançamento pelo botão Limpar.', 'pending');
+    const signature = JSON.stringify({...params,token:''});
+    const storageKey='cg_pending_expense_v3';
+    let pending;
+    try {pending=JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch(_){}
+    if(pending && pending.signature!==signature){
+      setExpenseFeedback('Existe uma gravação anterior em verificação. Confirme-a antes de iniciar outra.', 'pending');
       return;
     }
-    const clearButton = element('clearExpense');
-    const clearWasDisabled = clearButton ? clearButton.disabled : false;
-    if (clearButton) clearButton.disabled = true;
-    const waitingTimer = setTimeout(function () {
-      setButtonState(button, 'saving', '⏳ Gravando…');
-      setExpenseFeedback('Aguardando resposta.', 'pending');
-    }, 15000);
-    const uncertainTimer = setTimeout(function () {
-      setExpenseFeedback('Ainda aguardando confirmação. Você pode conferir o registro na Consulta.', 'pending');
-    }, 180000);
-    const started = performance.now();
-    window.__cgExpenseSaveLock = true;
-    button.dataset.saving = '1';
-    button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
-    setButtonState(button, 'saving', '⏳ Gravando...');
-    setExpenseFeedback('Gravando despesa…', 'pending');
+    const requestId=pending?.requestId || (crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2));
+    const clearButton=element('clearExpense');
+    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const getStatus=()=>call('expenseSaveStatus',{token:state.token,requestId},false);
+    window.__cgExpenseSaveLock=true;button.dataset.saving='1';button.disabled=true;button.setAttribute('aria-busy','true');if(clearButton)clearButton.disabled=true;
+    setButtonState(button,'saving','Gravando…');setExpenseFeedback('Aguardando resposta.','pending');
     try {
-      const result = await call('saveDespesa', params, false);
-      if (!result || result.ok === false) throw new Error(result?.msg || 'Gravação não confirmada.');
-      if (typeof clearExpense === 'function') clearExpense();
-      else {
-        ['expenseDescription', 'expenseValue'].forEach(id => { const el = element(id); if (el) el.value = ''; });
-        const money = element('expenseValue');
-        if (money) { money.dataset.moneyDigits = ''; money.dataset.moneyMode = 'auto'; }
+      let status=await getStatus();
+      if(!pending){
+        if(status.status!=='NOT_FOUND')throw Error('Identificador já utilizado.');
+        pending={signature,requestId};
+        sessionStorage.setItem(storageKey,JSON.stringify(pending));
       }
-      if (typeof resetExpenseExtras === 'function') resetExpenseExtras();
-      const elapsed = ((performance.now() - started) / 1000).toFixed(1).replace('.', ',');
-      setExpenseFeedback('✓ Despesa gravada. Campos limpos.', 'success');
-      setButtonState(button, 'saved', '✓ Gravado');
-      // A ordenação automática concorria com novas gravações; executar apenas por rotina dedicada.
-    } catch (error) {
-      if (error && error.gravacaoIncerta) {
-        uncertainExpense = signature;
-        setExpenseFeedback('A conexão terminou sem confirmar a gravação. A compra pode já ter sido registrada. Dados preservados: confira na Consulta antes de usar Limpar para iniciar outro lançamento.', 'pending');
-        setButtonState(button, '', 'Conferir na Consulta');
-      } else {
-        setExpenseFeedback(String(error?.message || 'Gravação não confirmada.'), 'error');
-        setButtonState(button, 'save-error', 'Corrigir dados');
+      let response=null,done=false;
+      if(status.status==='NOT_FOUND'){
+        // Não aguardar indefinidamente pelo JSONP original. A verificação usa o mesmo ID.
+        call('saveDespesa',{...params,requestId},false).then(r=>{response=r;done=true;},e=>{response=null;done=true;});
       }
-    } finally {
-      clearTimeout(waitingTimer);
-      clearTimeout(uncertainTimer);
-      delete button.dataset.saving;
-      window.__cgExpenseSaveLock = false;
-      button.removeAttribute('aria-busy');
-      button.disabled = false;
-      if (clearButton) clearButton.disabled = clearWasDisabled;
-      // Manter o resultado visível; o próximo clique inicia um novo estado.
+      for(let i=0;i<24;i++){
+        if(response?.status==='CONFIRMED'||status?.status==='CONFIRMED')break;
+        await sleep(i===0?2000:5000);
+        if(response?.status==='CONFIRMED')break;
+        setButtonState(button,'saving','Confirmando…');setExpenseFeedback('Verificando automaticamente a gravação.','pending');
+        try{status=await getStatus();}catch(_){continue;}
+        if(status.status==='NOT_FOUND' && done && i===3){
+          // A mesma solicitação pode ser enviada novamente sem duplicar.
+          done=false;call('saveDespesa',{...params,requestId},false).then(r=>{response=r;done=true;},()=>{done=true;});
+        }
+      }
+      if(response?.status==='CONFIRMED'||status?.status==='CONFIRMED'){
+        sessionStorage.removeItem(storageKey);
+        uncertainExpense='';
+        if(typeof clearExpense==='function')clearExpense();
+        if(typeof resetExpenseExtras==='function')resetExpenseExtras();
+        setExpenseFeedback('✓ Despesa gravada com sucesso.','success');setButtonState(button,'saved','✓ Gravado');
+      }else{
+        setExpenseFeedback('Gravação ainda não confirmada. Os dados foram preservados. Use Verificar gravação para retomar a confirmação automática, sem duplicar a compra.','pending');
+        setButtonState(button,'','Verificar gravação');
+      }
+    }catch(error){
+      setExpenseFeedback(pending?'Não foi possível confirmar agora. Use Verificar gravação para retomar.':String(error?.message||'Falha na comunicação.'), 'pending');
+      setButtonState(button,'',pending?'Verificar gravação':'Gravar');
+    }finally{
+      delete button.dataset.saving;window.__cgExpenseSaveLock=false;button.removeAttribute('aria-busy');button.disabled=false;
+      if(clearButton)clearButton.disabled=!!sessionStorage.getItem(storageKey);
     }
   }
 
