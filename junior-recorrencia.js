@@ -293,7 +293,21 @@
         </div>
       </div>
 
-      <p class="junior-source-note" id="juniorSourceNote"></p>
+      <style>#viewJunior .junior-filter{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:16px 0}#viewJunior .junior-filter>div{flex:1 1 130px;min-width:0}#viewJunior .junior-filter label,#viewJunior .junior-filter input,#viewJunior .junior-filter select,#viewJunior th,#viewJunior td{text-align:center;vertical-align:middle}#viewJunior [hidden]{display:none!important}#viewJunior .junior-filter-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}#viewJunior .junior-filter-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}#viewJunior .junior-filter-summary>div{text-align:center;border:1px solid var(--border,#34445a);border-radius:10px;padding:10px}#viewJunior .junior-filter-summary strong{display:block;margin-top:4px}#viewJunior .junior-source-note{text-align:center;overflow-wrap:anywhere}</style>
+      <div class="junior-filter">
+        <div><label for="juniorYear">Acesso rápido — ano</label><select id="juniorYear"><option value="">Todo o histórico</option></select></div>
+        <div><label for="juniorFilterStart">Início</label><input type="date" id="juniorFilterStart"></div>
+        <div><label for="juniorFilterEnd">Fim</label><input type="date" id="juniorFilterEnd"></div>
+        <div class="junior-filter-actions"><button type="button" class="btn ghost" id="juniorFilterApply">Filtrar</button><button type="button" class="btn ghost" id="juniorFilterAll">Todos</button><button type="button" class="btn ghost" id="juniorRefresh">Atualizar</button></div>
+      </div>
+      <div class="junior-filter-summary">
+        <div>Créditos do período<strong id="juniorPeriodCredit">—</strong></div>
+        <div>Débitos do período<strong id="juniorPeriodDebit">—</strong></div>
+        <div>Resultado do período<strong id="juniorPeriodNet">—</strong></div>
+      </div>
+      <div class="junior-filter-actions"><label><input type="checkbox" id="juniorShowOrigin"> Exibir origem</label></div>
+      <p class="junior-source-note" id="juniorSourceNote" role="status"></p>
+      <p class="junior-source-note" id="juniorFilterNote" role="status"></p>
 
       <div class="table-wrap">
         <table>
@@ -304,7 +318,7 @@
               <th>Descrição</th>
               <th class="right">Crédito</th>
               <th class="right">Débito</th>
-              <th>Origem</th>
+              <th id="juniorOriginHead" hidden>Origem</th>
               <th>Ações</th>
             </tr>
           </thead>
@@ -320,6 +334,12 @@
     element('juniorSave').addEventListener('click', saveJuniorMovement);
     element('juniorClear').addEventListener('click', clearJuniorForm);
     element('juniorBody').addEventListener('click', juniorTableClick);
+    element('juniorYear').addEventListener('change',function(){const y=this.value;element('juniorFilterStart').value=y?y+'-01-01':'';element('juniorFilterEnd').value=y?y+'-12-31':'';renderJuniorPeriod();});
+    for(const id of ['juniorFilterStart','juniorFilterEnd'])element(id).addEventListener('change',function(){element('juniorYear').value='';renderJuniorPeriod();});
+    element('juniorFilterApply').onclick=renderJuniorPeriod;
+    element('juniorFilterAll').onclick=function(){for(const id of ['juniorYear','juniorFilterStart','juniorFilterEnd'])element(id).value='';renderJuniorPeriod();};
+    element('juniorRefresh').onclick=loadJunior;
+    element('juniorShowOrigin').onchange=renderJuniorPeriod;
   }
 
   function buildJuniorModals() {
@@ -479,44 +499,59 @@
     }
   }
 
+  let juniorSnapshot=null, juniorToken='', juniorLoadSeq=0;
   async function loadJunior() {
+    const seq=++juniorLoadSeq,token=state.token;
+    if(juniorToken!==token){juniorSnapshot=null;juniorToken=token;}
+    element('juniorSourceNote').textContent='Atualizando movimentos…';
     try {
       const result = await call(
         'juniorGet',
-        { token: state.token },
+        { token },
         false
       );
-      paintJunior(result);
+      if(seq===juniorLoadSeq&&token===state.token)paintJunior(result);
     } catch (error) {
+      if(seq!==juniorLoadSeq||token!==state.token)return;
+      element('juniorSourceNote').textContent='Falha na atualização. Os dados anteriores podem estar desatualizados.';
       toast(error.message, 'error');
     }
   }
 
   function paintJunior(result) {
-    element('juniorBalance').textContent = money(result.saldo || 0);
-    element('juniorReceived').textContent = money(result.recebido || 0);
-    element('juniorExpenses').textContent = money(result.despesas || 0);
-    element('juniorDiscounts').textContent = money(result.outrosDescontos || 0);
-
-    element('juniorSourceNote').textContent = result.abaDespesasEncontrada
-      ? 'As despesas são lidas automaticamente da aba ' + result.abaDespesas + '.'
-      : 'A aba DespesasJuniorII não foi encontrada. O saldo considera apenas os movimentos manuais.';
-
-    const body = element('juniorBody');
-    body.innerHTML = '';
-
-    if (!result.rows || !result.rows.length) {
-      emptyRow(body, 7, 'Nenhum movimento encontrado.');
-      return;
-    }
-
-    result.rows.forEach(function (item) {
+    juniorLoadSeq++;
+    juniorToken=state.token;
+    juniorSnapshot=result;
+    const valid=Number.isFinite(Number(result.saldo))&&result.saldo!=null;
+    element('juniorBalance').textContent=valid?money(result.saldo):'—';
+    for(const [id,k] of [['juniorReceived','recebido'],['juniorExpenses','despesas'],['juniorDiscounts','outrosDescontos']])element(id).textContent=result[k]!=null&&Number.isFinite(Number(result[k]))?money(result[k]):'—';
+    element('juniorSourceNote').textContent=result.abaDespesasEncontrada?'Atualizado em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Atenção: fonte de despesas indisponível; saldo parcial.';
+    const year=element('juniorYear'),old=year.value,years=new Set([localIso().slice(0,4)]);
+    for(const item of result.rows||[]){const d=juniorDateKey(item);if(d)years.add(d.slice(0,4));}
+    year.replaceChildren(new Option('Todo o histórico',''));for(const y of [...years].sort().reverse())year.add(new Option(y,y));year.value=old;
+    renderJuniorPeriod();
+  }
+  function juniorDateKey(item){const iso=String(item.dataIso||'');if(/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso;const m=String(item.data||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?m[3]+'-'+m[2]+'-'+m[1]:'';}
+  function renderJuniorPeriod(){
+    if(!juniorSnapshot||juniorToken!==state.token)return;
+    const result=juniorSnapshot,start=element('juniorFilterStart').value,end=element('juniorFilterEnd').value,originVisible=element('juniorShowOrigin').checked;
+    if(start&&end&&start>end){toast('Data inicial posterior à final.','error');return;}
+    element('juniorOriginHead').hidden=!originVisible;
+    const body=element('juniorBody');body.innerHTML='';
+    const all=Array.isArray(result.rows)?result.rows:[],rows=all.filter(x=>{const d=juniorDateKey(x);return (!start&&!end)||!!d&&(!start||d>=start)&&(!end||d<=end);});
+    let credit=0,debit=0,invalid=0;
+    for(const x of rows){const c=Number(x.credito??0),d=Number(x.debito??0);if(!Number.isFinite(c)||!Number.isFinite(d)){invalid++;continue;}credit+=Math.round(c*100);debit+=Math.round(d*100);}
+    for(const [id,value] of [['juniorPeriodCredit',credit],['juniorPeriodDebit',debit],['juniorPeriodNet',credit-debit]])element(id).textContent=invalid?'—':money(value/100);
+    const missing=all.filter(x=>!juniorDateKey(x)).length;
+    element('juniorFilterNote').textContent=rows.length+' de '+all.length+' movimentos retornados • Saldo atual permanece global.'+(missing?' '+missing+' movimento(s) sem data válida.':'')+(invalid?' Valores inválidos: '+invalid+'.':'');
+    if(!rows.length){emptyRow(body,originVisible?7:6,'Nenhum movimento no período.');return;}
+    rows.forEach(function(item){
       const row = document.createElement('tr');
       appendCell(row, item.data || '');
       appendCell(row, item.tipoLabel || item.tipo || '');
       appendCell(row, item.descricao || '');
-      appendCell(row, item.credito > 0 ? money(item.credito) : '—', 'right');
-      appendCell(row, item.debito > 0 ? money(item.debito) : '—', 'right');
+      appendCell(row, Number(item.credito) !== 0 && item.credito != null ? money(item.credito) : '—', 'right');
+      appendCell(row, Number(item.debito) !== 0 && item.debito != null ? money(item.debito) : '—', 'right');
 
       const originCell = document.createElement('td');
       const origin = document.createElement('span');
@@ -526,6 +561,7 @@
       origin.textContent = item.origem === 'DESPESA'
         ? 'DespesasJuniorII'
         : 'Manual';
+      originCell.hidden=!originVisible;
       originCell.appendChild(origin);
       row.appendChild(originCell);
 
