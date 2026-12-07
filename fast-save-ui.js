@@ -133,34 +133,37 @@
     window.__cgExpenseSaveLock=true;button.dataset.saving='1';button.disabled=true;button.setAttribute('aria-busy','true');if(clearButton)clearButton.disabled=true;
     setButtonState(button,'saving','Gravando…');setExpenseFeedback('Aguardando resposta.','pending');
     try {
-      let status=await getStatus();
+      // Enviar imediatamente; a chave idempotente protege inclusive uma retomada.
       if(!pending){
-        if(status.status!=='NOT_FOUND')throw Error('Identificador já utilizado.');
         pending={signature,requestId};
         sessionStorage.setItem(storageKey,JSON.stringify(pending));
       }
-      let response=null,done=false;
-      if(status.status==='NOT_FOUND'){
-        // Não aguardar indefinidamente pelo JSONP original. A verificação usa o mesmo ID.
-        call('saveDespesa',{...params,requestId},false).then(r=>{response=r;done=true;},e=>{response=null;done=true;});
-      }
-      for(let i=0;i<24;i++){
-        if(response?.status==='CONFIRMED'||status?.status==='CONFIRMED')break;
-        await sleep(i===0?2000:5000);
+      let response=null,status=null;
+      let wake;
+      const direct=call('saveDespesa',{...params,requestId},false).then(r=>{
+        response=r; if(wake)wake();
+      },()=>{if(wake)wake();});
+      const until=Date.now()+45000;
+      let inFlight=null;
+      // A resposta original encerra a espera imediatamente, inclusive durante uma consulta.
+      while(Date.now()<until && response?.status!=='CONFIRMED' && status?.status!=='CONFIRMED'){
+        await Promise.race([sleep(1500),new Promise(resolve=>{wake=resolve;})]);
+        wake=null;
         if(response?.status==='CONFIRMED')break;
-        setButtonState(button,'saving','Confirmando…');setExpenseFeedback('Verificando automaticamente a gravação.','pending');
-        try{status=await getStatus();}catch(_){continue;}
-        if(status.status==='NOT_FOUND' && done && i===3){
-          // A mesma solicitação pode ser enviada novamente sem duplicar.
-          done=false;call('saveDespesa',{...params,requestId},false).then(r=>{response=r;done=true;},()=>{done=true;});
+        setButtonState(button,'saving','Confirmando…');
+        setExpenseFeedback('Aguardando resposta.','pending');
+        if(!inFlight){
+          inFlight=getStatus().then(r=>{status=r;},()=>{}).finally(()=>{inFlight=null;if(wake)wake();});
         }
+        await Promise.race([inFlight,sleep(2500),new Promise(resolve=>{wake=resolve;})]);
+        wake=null;
       }
       if(response?.status==='CONFIRMED'||status?.status==='CONFIRMED'){
         sessionStorage.removeItem(storageKey);
         uncertainExpense='';
         if(typeof clearExpense==='function')clearExpense();
         if(typeof resetExpenseExtras==='function')resetExpenseExtras();
-        setExpenseFeedback('✓ Despesa gravada com sucesso.','success');setButtonState(button,'saved','✓ Gravado');
+        setExpenseFeedback('✓ Despesa gravada com sucesso (' + (response?.linhasGeradas || status?.linhasGeradas || 1) + ' lançamento(s)).','success');setButtonState(button,'saved','✓ Gravado');
       }else{
         setExpenseFeedback('Gravação ainda não confirmada. Os dados foram preservados. Use Verificar gravação para retomar a confirmação automática, sem duplicar a compra.','pending');
         setButtonState(button,'','Verificar gravação');
