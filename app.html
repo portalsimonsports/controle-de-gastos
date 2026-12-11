@@ -169,6 +169,32 @@
       .tabs { display:flex; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; width:100%; max-width:100%; padding-bottom:5px; }
       .tab { white-space: nowrap; }
     }
+
+    /* Mobile: preserve the existing theme and prevent viewport shrink-to-fit. */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    @media (max-width: 900px), (pointer: coarse) {
+      html, body { width: 100%; max-width: 100%; overflow-x: hidden; font-size: 16px !important; }
+      .shell, .topbar, #publicView, #privateView, .card, .grid, .grid > *, .table-wrap { min-width: 0; max-width: 100%; }
+      [hidden] { display: none !important; }
+      #publicView .hero { padding: 28px 18px !important; }
+      #publicView .hero h1 { font-size: clamp(28px, 8vw, 42px) !important; }
+      #publicView .hero p { font-size: 16px !important; line-height: 1.55; }
+      #publicView .security-note { font-size: 14px !important; }
+      #publicView .login-card { width: 100%; max-width: 560px !important; padding: 20px !important; margin: 16px auto 0 !important; }
+      #publicView .login-card h2 { font-size: 23px !important; text-align: center; }
+      #publicView label { font-size: 16px !important; text-align: center; }
+      #publicView input { font-size: 18px !important; height: 52px !important; min-height: 52px !important; text-align: center; }
+      #publicView .btn { font-size: 16px !important; min-height: 48px !important; width: 100%; }
+      #publicView .small { font-size: 14px !important; text-align: center; }
+      .topbar .brand { font-size: 18px !important; }
+      #privateView label { font-size: 15px !important; }
+      #privateView input, #privateView select, #privateView textarea { font-size: 16px !important; }
+      #privateView .btn { font-size: 15px !important; }
+      #privateView .card h3 { font-size: 20px !important; }
+      #privateView table { font-size: 14px !important; }
+      #privateView .table-wrap { overflow-x: auto !important; }
+      #tabs.tabs[hidden] { display: none !important; }
+    }
   </style>
 </head>
 <body>
