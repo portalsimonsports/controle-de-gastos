@@ -209,6 +209,25 @@
     #viewExpenses .actions { display: flex !important; justify-content: center !important; gap: 12px !important; }
     #viewExpenses .btn { min-height: 48px !important; font-size: 16px !important; }
     #viewExpenses .actions .btn { flex: 1 1 0 !important; max-width: 240px !important; }
+
+    /* Legibilidade mobile: preservar tema, cores e componentes existentes. */
+    @media (max-width: 900px), (pointer: coarse) {
+      html, body { font-size: 18px !important; line-height: 1.45; }
+      #privateView .card h2, #privateView .card h3 { font-size: 23px !important; line-height: 1.3 !important; }
+      .topbar .brand { font-size: 20px !important; }
+      .topbar #identity, .topbar #countdown { font-size: 15px !important; }
+      .topbar .role { font-size: 13px !important; }
+      #tabs.tabs .tab { font-size: 16px !important; min-height: 46px !important; }
+      #privateView label, #privateView .small, #privateView .muted { font-size: 16px !important; line-height: 1.4 !important; }
+      #privateView input, #privateView select, #privateView textarea { font-size: 18px !important; min-height: 50px !important; }
+      #privateView button, #privateView .btn { font-size: 16px !important; min-height: 46px !important; }
+      #privateView table, #privateView th, #privateView td { font-size: 16px !important; line-height: 1.45 !important; }
+      #privateView th, #privateView td { text-align: center !important; vertical-align: middle !important; }
+      #privateView .table-wrap { max-width: 100% !important; overflow-x: auto !important; }
+      #privateView .view > .grid { grid-template-columns: minmax(0, 1fr) !important; gap: 14px !important; }
+      #privateView .view > .grid > * { grid-column: 1 / -1 !important; min-width: 0 !important; }
+      #privateView .view > .grid > .actions { justify-content: center !important; }
+    }
   </style>
 </head>
 <body>
