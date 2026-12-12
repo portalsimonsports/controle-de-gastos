@@ -22,11 +22,29 @@
   </style>
 </head>
 <body>
-  <iframe id="app" title="Controle de Gastos" src="./app.html?build=202612121320"></iframe>
+  <iframe id="app" title="Controle de Gastos" src="./app.html?build=202612121332"></iframe>
   <script>
     (function(){
       'use strict';
       var frame=document.getElementById('app');
+
+      // Keep the embedded page at the phone's native readable width, even when
+      // the outer browser requests a desktop-sized layout viewport.
+      function fitPhoneViewport(){
+        var w=document.documentElement.clientWidth;
+        var h=document.documentElement.clientHeight;
+        var sw=window.screen&&window.screen.width;
+        var touch=navigator.maxTouchPoints>0 || (window.matchMedia&&window.matchMedia('(pointer:coarse)').matches);
+        var scale=touch&&sw>=280&&sw<=600&&w/sw>1.2 ? w/sw : 1;
+        frame.style.width=scale>1 ? (w/scale)+'px' : '100%';
+        frame.style.height=scale>1 ? (h/scale)+'px' : '100%';
+        frame.style.transformOrigin='top left';
+        frame.style.transform=scale>1 ? 'scale('+scale+')' : 'none';
+      }
+      fitPhoneViewport();
+      window.addEventListener('resize',fitPhoneViewport);
+      window.addEventListener('orientationchange',fitPhoneViewport);
+
       var KEY='cg_token';
       var enhanced=false;
       var restoreAttempted=false;
@@ -152,7 +170,7 @@
           var doc=frame.contentDocument;
           if(!doc)return;
           styles.forEach(function(href){var l=doc.createElement('link');l.rel='stylesheet';l.href='./'+href;doc.head.appendChild(l);});
-          var readability=doc.createElement('style');readability.id='cgMobileReadability';readability.textContent="@media (max-width:900px),(pointer:coarse) {\nhtml {font-size:16px!important;-webkit-text-size-adjust:100%;text-size-adjust:100%}\nbody {font-size:16px!important}\n.shell,.topbar,#privateView,.card,.grid,.table-wrap {min-width:0!important;max-width:100%!important}\n.topbar {grid-template-columns:minmax(0,1fr) auto!important}\n#tabs.tabs {min-width:0!important;flex-wrap:nowrap!important;overflow-x:auto!important}\n#tabs.tabs .tab {font-size:15px!important;min-height:44px!important}\n.brand {font-size:18px!important}\n.identity,#countdown {font-size:13px!important}\n.role {font-size:12px!important}\n.card h2,.card h3 {font-size:20px!important}\nlabel,.small {font-size:14px!important}\ninput,select,textarea {font-size:16px!important}\nbutton,.btn {font-size:15px!important}\ntable,th,td {font-size:14px!important}\nth,td {text-align:center!important;vertical-align:middle!important}\n.table-wrap {overflow-x:auto!important}\n#viewBus #busBalance,#viewFidelity input[id*=\"alance\"] {font-size:22px!important}\n}";doc.head.appendChild(readability);
+          var readability=doc.createElement('style');readability.id='cgMobileReadability';readability.textContent="@media (max-width:900px),(pointer:coarse) {\nhtml {font-size:18px!important;-webkit-text-size-adjust:100%;text-size-adjust:100%}\nbody {font-size:18px!important}\n.shell,.topbar,#privateView,.card,.grid,.table-wrap {min-width:0!important;max-width:100%!important}\n.topbar {grid-template-columns:minmax(0,1fr) auto!important}\n#tabs.tabs {min-width:0!important;flex-wrap:nowrap!important;overflow-x:auto!important}\n#tabs.tabs .tab {font-size:16px!important;min-height:46px!important}\n.brand {font-size:18px!important}\n.identity,#countdown {font-size:13px!important}\n.role {font-size:12px!important}\n.card h2,.card h3 {font-size:20px!important}\nlabel,.small {font-size:16px!important}\ninput,select,textarea {font-size:16px!important}\nbutton,.btn {font-size:15px!important}\ntable,th,td {font-size:16px!important}\nth,td {text-align:center!important;vertical-align:middle!important}\n.table-wrap {overflow-x:auto!important}\n#viewBus #busBalance,#viewFidelity input[id*=\"alance\"] {font-size:22px!important}\n}";doc.head.appendChild(readability);
           var i=0;
           function next(){
             if(i>=scripts.length){forceMobileMenu();return;}
