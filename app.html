@@ -653,7 +653,8 @@
     }
     async function enter() {
       const email = $('#loginEmail').value.trim(), code = $('#loginCode').value.replace(/\D/g, '');
-      if (!email || code.length !== 6) return toast('Informe o e-mail e o código de 6 dígitos.', 'error');
+      if (!email) { $('#loginEmail').focus(); return toast('Informe o e-mail cadastrado.', 'error'); }
+      if (code.length !== 6) { $('#loginCode').focus(); return toast('Informe o código de 6 dígitos.', 'error'); }
       try {
         const result = await call('verifyEmailCode', { email, code }); state.token = result.token; sessionStorage.setItem('cg_token', state.token);
         $('#loginCode').value = ''; const info = await call('getSessionInfo', { token: state.token }); toast('Acesso liberado.'); paintAuthenticated(info);
