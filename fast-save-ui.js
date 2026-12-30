@@ -128,44 +128,66 @@
     }
     const requestId=pending?.requestId || (crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2));
     const clearButton=element('clearExpense');
-    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-    const getStatus=()=>call('expenseSaveStatus',{token:state.token,requestId},false);
+    const wasPending = !!pending;
+    const token = state.token;
+    const getStatus=()=>call('expenseSaveStatus',{token,requestId},false);
     window.__cgExpenseSaveLock=true;button.dataset.saving='1';button.disabled=true;button.setAttribute('aria-busy','true');if(clearButton)clearButton.disabled=true;
     setButtonState(button,'saving','Gravando…');setExpenseFeedback('Aguardando resposta.','pending');
     try {
-      // Enviar imediatamente; a chave idempotente protege inclusive uma retomada.
+      // Persist before sending; an existing request is never submitted again.
       if(!pending){
         pending={signature,requestId};
         sessionStorage.setItem(storageKey,JSON.stringify(pending));
       }
-      let response=null,status=null;
-      let wake;
-      const direct=call('saveDespesa',{...params,requestId},false).then(r=>{
-        response=r; if(wake)wake();
-      },()=>{if(wake)wake();});
-      const until=Date.now()+45000;
-      let inFlight=null;
-      // A resposta original encerra a espera imediatamente, inclusive durante uma consulta.
-      while(Date.now()<until && response?.status!=='CONFIRMED' && status?.status!=='CONFIRMED'){
-        await Promise.race([sleep(1500),new Promise(resolve=>{wake=resolve;})]);
-        wake=null;
-        if(response?.status==='CONFIRMED')break;
-        setButtonState(button,'saving','Confirmando…');
-        setExpenseFeedback('Aguardando resposta.','pending');
-        if(!inFlight){
-          inFlight=getStatus().then(r=>{status=r;},()=>{}).finally(()=>{inFlight=null;if(wake)wake();});
-        }
-        await Promise.race([inFlight,sleep(2500),new Promise(resolve=>{wake=resolve;})]);
-        wake=null;
-      }
-      if(response?.status==='CONFIRMED'||status?.status==='CONFIRMED'){
+      let confirmed = false, wake, lastError = '', timer = null;
+      function finishReceipt(result, direct) {
+        const success = result?.status === 'CONFIRMED' ||
+          (direct && result?.ok === true && !result.status && Number(result.linhasGeradas) > 0);
+        if (!success || confirmed) return;
+        confirmed = true;
+        if (wake) wake();
+        // Keep accepting the original response even after foreground waiting ends.
+        // A response belonging to a logged-out session must not clear another form.
+        if (state.token !== token) return;
+        let current;
+        try { current = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch (_) {}
+        if (current?.requestId !== requestId) return;
         sessionStorage.removeItem(storageKey);
-        uncertainExpense='';
+        uncertainExpense = '';
         if(typeof clearExpense==='function')clearExpense();
         if(typeof resetExpenseExtras==='function')resetExpenseExtras();
-        setExpenseFeedback('✓ Despesa gravada com sucesso (' + (response?.linhasGeradas || status?.linhasGeradas || 1) + ' lançamento(s)).','success');setButtonState(button,'saved','✓ Gravado');
-      }else{
-        setExpenseFeedback('Gravação ainda não confirmada. Os dados foram preservados. Use Verificar gravação para retomar a confirmação automática, sem duplicar a compra.','pending');
+        if(clearButton)clearButton.disabled=false;
+        setExpenseFeedback('✓ Despesa gravada com sucesso (' + (result.linhasGeradas || 1) + ' lançamento(s)).','success');
+        setButtonState(button,'saved','✓ Gravado');
+      }
+      function receive(result, direct) {
+        finishReceipt(result, direct);
+        if (!confirmed && result?.msg) lastError = result.msg;
+        if (wake) wake();
+      }
+      function failed(error) {
+        lastError = error?.message || 'Falha na comunicação.';
+        if (wake) wake();
+      }
+      // A saved pending request is checked only. Never submit it again.
+      if (!wasPending) call('saveDespesa',{...params,requestId},false).then(r=>receive(r,true),failed);
+      let inFlight = null;
+      const until = Date.now() + 600000;
+      let nextCheck = Date.now() + (wasPending ? 0 : 10000);
+      while (!confirmed && state.token === token && Date.now() < until) {
+        if (!inFlight && Date.now() >= nextCheck) {
+          nextCheck = Date.now() + 10000;
+          inFlight = getStatus().then(r=>receive(r,false),failed).finally(()=>{inFlight=null;});
+        }
+        if (confirmed) break;
+        await new Promise(resolve=>{
+          wake=resolve;
+          timer=setTimeout(resolve,1000);
+        });
+        clearTimeout(timer); wake=null;
+      }
+      if (!confirmed && state.token === token) {
+        setExpenseFeedback(lastError ? 'Confirmação pendente: ' + lastError + ' Os dados foram preservados.' : 'Confirmação pendente. Os dados foram preservados.','pending');
         setButtonState(button,'','Verificar gravação');
       }
     }catch(error){
@@ -353,4 +375,5 @@
   const observer = new MutationObserver(install);
   observer.observe(document.documentElement, { childList: true, subtree: true });
 })();
+
 
